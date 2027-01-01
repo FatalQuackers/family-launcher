@@ -894,7 +894,7 @@ const ICON={sun:`<svg viewBox="0 0 24 24"><g stroke="#ffd36b" stroke-width="1.8"
  cl:`<svg viewBox="0 0 24 24"><path d="M6.5 19h11a4 4 0 0 0 .2-8 5.6 5.6 0 0 0-10.8 1.7A3.2 3.2 0 0 0 6.5 19z" fill="#dfe4ea"/></svg>`,
  rain:`<svg viewBox="0 0 24 24"><path d="M6.5 15h11a4 4 0 0 0 .2-8 5.6 5.6 0 0 0-10.8 1.7A3.2 3.2 0 0 0 6.5 15z" fill="#dfe4ea"/><g stroke="#7cc4ff" stroke-width="1.8" stroke-linecap="round"><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/></g></svg>`,
  storm:`<svg viewBox="0 0 24 24"><path d="M6.5 14h11a4 4 0 0 0 .2-8 5.6 5.6 0 0 0-10.8 1.7A3.2 3.2 0 0 0 6.5 14z" fill="#c9ced6"/><path d="M12.5 14l-3 5h3l-1.5 4 4.5-6h-3l1.5-3z" fill="#ffd36b"/></svg>`};
-function weather(){if(spot.t==='none'&&$('#htx'))paintHero(false);const W=wxNow();TOPEL[1].innerHTML=W?`${ICON[W.ic]||ICON.pc}<b>${T(W.now)}°</b><span>${esc(W.name)}</span>`:`${ICON.pc}<span>Weather</span>`}
+function weather(){if(spot.t==='none'&&$('#htx'))paintHero(false);const W=wxNow();$('#bWx').innerHTML=W?`${ICON[W.ic]||ICON.pc}<b>${T(W.now)}°</b><span>${esc(W.name)}</span>`:`${ICON.pc}<span>Weather</span>`}
 function applySize(){tv.style.setProperty('--k',S.big?1.18:1)}
 function tick(){
  const d=new Date(),tm=d.toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'}),dt=d.toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long'});
@@ -935,23 +935,36 @@ const PH=[
   <div class="aur" style="--t:27s;--r:-5deg;left:14cqw;top:8cqw;width:84cqw;height:16cqw;background:radial-gradient(closest-side,rgba(40,200,255,.4),transparent)"></div>`}},
  {cap:'Spring meadow',html:()=>{const id='s'+(sid++);return `<svg ${VB}>${SKY(id,['#6fb2e3','#cbe8f6','#eef7fb'])}<circle cx="1250" cy="180" r="60" fill="#fffbe6"/><circle cx="1250" cy="180" r="110" fill="#fffbe6" opacity=".25"/>${hill(560,40,.003,1,'#8cb874')}${hill(650,40,.004,3,'#679a54')}${hill(760,30,.005,5,'#447a3b')}</svg>
   ${band(60,360,'140s',clouds(5,6,90,260,'#fff',.85)+clouds(17,4,200,330,'#fff',.55))}`}}];
-let badRun=0;
-function scene(p){return p.url?`<img src="${esc(p.url)}" alt="" onload="window.__wallOk&&__wallOk()" onerror="window.__wallBad&&__wallBad(this.src)">`:p.html()}
-window.__wallOk=()=>{badRun=0};
-window.__wallBad=src=>{CC=CC.filter(x=>x.url!==src);if(++badRun<6)nextPhoto();else{badRun=0;CC=[];showPhoto(true)}};
-const walls=[$('#w0'),$('#w1')];let flip=0,photo=0,ptimer,wallT;
+const walls=[$('#w0'),$('#w1')];let flip=0,photo=0,ptimer,wallT,wallJob=0;
 function jfArt(){const seen=new Set();return [...CW,...NEW].filter(x=>x.img&&!seen.has(x.img)&&seen.add(x.img)).map(x=>({url:x.img,cap:x.t}))}
-let CC=[];
+/* Chromecast photos: read from Google's own Chromecast screen and remembered on the TV.
+   Google Earth View photos stand in until (or if) that list can't be read. */
+const EARTH=[1003,1022,1040,1057,1078,1094,1110,1132,1152,1167,1183,1209,1231,1251,1270,1293,1325,1350,1371,1397,1417,1437,1463,1484,1502,1518,1538,1553,1574,1606,1620,1644,1664,1686,1703,1721,1738,1761,1778,1796,1812,1832,1844,1863,1890,1909,1926,1946,1962,1975,1990,2010,2024,2037,2049,2063,2081,2102,2132,2150,2168,2187,2204,2224,2246,2265,2281,2304,2321,2334,2361,2382,2398,2413,2433,5003,5028,5051,5073,5111,5181,5217,5290,5355,5425,5474,5513,5556,5588,5616,5641,5686,5761,5796,5864,5945,5978,6005,6022,6053,6070,6099,6117,6139,6161,6187,6213,6235,6263,6282,6300,6320,6348,6363,6379,6424,6491,6528,6589,7010];
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+let CC=[],ccSaved=[],ccTry=0,ccT;
+const ccSave=()=>{try{localStorage.setItem('fl_cc2',JSON.stringify(ccSaved))}catch(e){}};
+function parseCC(body){
+ let t=String(body||'');
+ for(let i=0;i<3;i++)t=t.replace(/\\+x([0-9a-f]{2})/gi,(m,h)=>String.fromCharCode(parseInt(h,16))).replace(/\\+u([0-9a-f]{4})/gi,(m,h)=>String.fromCharCode(parseInt(h,16))).replace(/\\+\//g,'/');
+ const out=[],seen=new Set(),re=/"(https?:\/\/[a-z0-9.-]+\.googleusercontent\.com\/[^"\\\s<>]+)\\*"(?:\s*,\s*\\*"([^"\\]{0,80})\\*")?/gi;let m;
+ while(m=re.exec(t)){const u=m[1].replace(/&amp;/g,'&').replace(/^http:/,'https:');
+  if(!/[=\/][swh]\d{3,}/.test(u)||seen.has(u))continue;seen.add(u);
+  const by=(m[2]||'').trim();out.push({url:u.replace(/s\d+-w\d+-h\d+/,'s1920-w1920-h1080'),alt:u,cap:by&&!/^https?:/.test(by)?'Photo by '+by:'Chromecast photo',cc:1})}
+ return out}
 function loadCC(){
  if(!DEVICE)return;
- try{const c=JSON.parse(localStorage.getItem('fl_cc')||'null');if(Array.isArray(c)&&c.length){CC=c;return}}catch(e){}
- net('https://raw.githubusercontent.com/dconnolly/chromecast-backgrounds/master/README.md').then(r=>{
-  const urls=[...new Set((r.body||'').match(/https:\/\/lh\d\.googleusercontent\.com\/[^)\s"]+/g)||[])];
-  for(let i=urls.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[urls[i],urls[j]]=[urls[j],urls[i]]}
-  CC=urls.slice(0,120).map(u=>({url:u,cap:decodeURIComponent(u.split('/').pop()).replace(/\+/g,' ').replace(/\.[a-z]+$/i,'').replace(/^(IMG|DSC|img|dsc)[_ -]?\d+.*$/,'Chromecast photo')}));
-  try{localStorage.setItem('fl_cc',JSON.stringify(CC))}catch(e){}
-  if(S.wall===0&&!PHOTOS.length||S.wall===3){photo=0;showPhoto(true)}
- });
+ if(!CC.length){
+  try{localStorage.removeItem('fl_cc');const c=JSON.parse(localStorage.getItem('fl_cc2')||'null');if(Array.isArray(c))ccSaved=c.filter(x=>x&&x.url)}catch(e){}
+  CC=ccSaved.length?shuffle(ccSaved.slice()):shuffle(EARTH.slice()).map(n=>({url:`https://www.gstatic.com/prettyearth/assets/full/${n}.jpg`,cap:'Google Earth View'}))}
+ clearTimeout(ccT);
+ net('https://clients3.google.com/cast/chromecast/home',{'Accept':'text/html','User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'}).then(r=>{
+  const got=r.code===200?parseCC(r.body):[];
+  if(!got.length){ccT=setTimeout(loadCC,++ccTry<5?60000:6*3600000);return}
+  ccTry=0;const had=ccSaved.length,ids=new Set(got.map(x=>x.url));
+  ccSaved=[...got,...ccSaved.filter(x=>!ids.has(x.url))].slice(0,300);ccSave();
+  CC=shuffle(ccSaved.slice());
+  if(!had&&plist()===CC){photo=0;showPhoto()}
+  ccT=setTimeout(loadCC,12*3600000)});
 }
 const plist=()=>{
  if(S.wall===1)return PH;
@@ -960,12 +973,32 @@ const plist=()=>{
  if(S.wall===4&&PHOTOS.length)return PHOTOS;
  return PHOTOS.length?PHOTOS:CC.length?CC:PH};
 function applyLights(){tv.classList.toggle('nolights',!S.lights)}
-function showPhoto(first){
- const L=plist();photo%=L.length;const p=L[photo];
- if(first){walls[0].innerHTML=scene(p);walls[0].style.opacity=1;walls[1].style.opacity=0;flip=0}
- else{const a=walls[flip],b=walls[1-flip];b.innerHTML=scene(p);b.style.opacity=1;a.style.opacity=0;flip=1-flip;clearTimeout(wallT);wallT=setTimeout(()=>{a.innerHTML=''},1600)}
- $('#cap').textContent='· '+p.cap;
-}
+/* Loads a picture fully before it goes on screen. Google answers dead links with a square grey
+   warning picture, so a square "Chromecast photo" counts as broken too. */
+function loadImg(p){
+ const one=u=>new Promise(res=>{const im=new Image();let t=setTimeout(()=>fin(null),20000);
+  const fin=v=>{clearTimeout(t);im.onload=im.onerror=null;res(v)};
+  im.alt='';im.onload=()=>fin(im.naturalWidth>1&&!(p.cc&&im.naturalWidth===im.naturalHeight)?im:null);im.onerror=()=>fin(null);im.src=u});
+ return one(p.url).then(im=>im||(p.alt&&p.alt!==p.url?one(p.alt):null))}
+function putWall(p,im,first){
+ const fill=el=>{if(im)el.replaceChildren(im);else el.innerHTML=p.html()};
+ clearTimeout(wallT);
+ if(first){fill(walls[0]);walls[0].style.opacity=1;walls[1].style.opacity=0;walls[1].innerHTML='';flip=0}
+ else{const a=walls[flip],b=walls[1-flip];fill(b);b.style.opacity=1;a.style.opacity=0;flip=1-flip;wallT=setTimeout(()=>{a.innerHTML=''},1600)}
+ $('#cap').textContent='· '+p.cap}
+async function showPhoto(first){
+ const job=++wallJob,dead=[];
+ for(let n=0;n<8;n++){
+  const L=plist();photo%=L.length;const p=L[photo];
+  if(!p.url){putWall(p,null,first);return}
+  const im=await loadImg(p);if(job!==wallJob)return;
+  if(im){putWall(p,im,first);
+   if(dead.length){const bad=new Set(dead);CC=CC.filter(x=>!bad.has(x.url));ccSaved=ccSaved.filter(x=>!bad.has(x.url));ccSave();photo=Math.max(0,plist().indexOf(p))}
+   return}
+  if(p.cc)dead.push(p.url);
+  if(L.length<2)break;photo=(photo+1)%L.length}
+ /* Nothing loaded (probably offline): keep the picture that's up, or show a built-in scene */
+ if(first||!walls[flip].firstChild)putWall(PH[Math.floor(Math.random()*PH.length)],null,true)}
 function nextPhoto(){photo=(photo+1)%plist().length;showPhoto()}
 function startPhotos(){clearInterval(ptimer);ptimer=setInterval(nextPhoto,INTV[S.intv]*1000)}
 
@@ -982,7 +1015,7 @@ function wifiState(){let w={connected:navigator.onLine,ssid:DEVICE?'':'Home Wi-F
  $('#wifiName').textContent=!on?'Not connected':w.type==='ethernet'?'Ethernet':(w.ssid||'Wi-Fi connected');return on}
 function netState(){if(!wifiState())toast('No internet connection')}
 setInterval(wifiState,30000);
-addEventListener('online',netState);addEventListener('offline',netState);
+addEventListener('online',()=>{netState();if(DEVICE){ccTry=0;loadCC();showPhoto()}});addEventListener('offline',netState);
 setInterval(()=>{if(mode==='home'&&!busy)loadWatching()},60000);loadWatching();
 if(DEVICE){refreshJf(false);loadWeather();setInterval(loadWeather,30*60000);
  setTimeout(()=>{try{if(!Android.homeStatus())toast('The Home button isn’t connected yet · Settings › Home button')}catch(e){}},4000);
